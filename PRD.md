@@ -1,137 +1,88 @@
-# FailoverPay: Product Requirements Document
+# FailoverPay — MVP Product Requirements
 
-| | |
-|---|---|
-| **Version** | 0.1 (draft) |
-| **Author** | <your name> |
-| **Status** | In development |
+**Version:** 1.0 | **Status:** In development | **Target:** 7–10 days
 
-## 1. Overview
+## 1. Problem and goal
 
-FailoverPay is a payment orchestration service. It exposes one unified API to merchant websites and connects to multiple payment gateways behind the scenes, so a website integrates once and can use any supported gateway.
+Merchants integrating multiple payment gateways must maintain separate request, status, and webhook logic. FailoverPay provides one API and a common adapter contract. The portfolio MVP demonstrates payment orchestration, idempotency, webhook safety, and conservative failover.
 
-## 2. Problem Statement
+## 2. MVP goals
+1. Create and retrieve payments through a unified merchant API.
+2. Prevent duplicate creation with merchant-scoped idempotency.
+3. Support Razorpay test mode and a deterministic mock gateway.
+4. Verify webhooks using raw request bytes and deduplicate events.
+5. Track gateway attempts and expose payment status.
+6. Fail over only after a definitive gateway failure.
+7. Provide a minimal dashboard for payments and attempts.
 
-- Each gateway has its own API, webhook format, and signature scheme.
-- Every website must integrate and maintain each gateway separately.
-- Adding or replacing a gateway means touching every website.
-- If one gateway goes down, payments fail with no automatic fallback.
-- Webhook handling, retries, and idempotency get re-implemented again and again.
+## 3. Explicit non-goals
 
-## 3. Goals
+Cashfree, circuit breaker, Redis/BullMQ, microservices, partial refunds, reconciliation scheduler, merchant callback retry engine, alerts, public SDK, advanced analytics, subscriptions, payouts, FX, fraud detection, and mobile SDKs are deferred.
 
-1. One integration per website, regardless of the number of gateways.
-2. Add a new gateway by writing a single adapter, with zero change to websites.
-3. Keep payments working when one gateway fails (failover).
-4. Never double-charge or lose a payment event.
-5. Give a single view of all transactions across websites and gateways.
+## 4. Functional requirements
 
-## 4. Non-Goals
+### Merchant access
+- Provision a merchant and issue a high-entropy API key.
+- Persist only the API-key hash (optionally a non-secret prefix).
+- Authenticate merchant requests and scope payment reads/writes to that merchant.
 
-- Acting as a licensed Payment Aggregator or holding merchant funds.
-- Storing or processing raw card data.
-- Building a new payment gateway.
-- Supporting every gateway in the market (the target is 2 real gateways plus a mock).
+### Payments
+- `POST /v1/payments` accepts `orderRef`, integer `amount` (paise), and `currency`.
+- Require an `Idempotency-Key`.
+- Same merchant + key + same request returns the existing payment.
+- Same merchant + key + different request returns a conflict.
+- `GET /v1/payments/:id` returns only payments owned by the authenticated merchant.
+- Enforce explicit state transitions; late events must not downgrade success.
 
-## 5. Users
+### Gateways
+- Common adapter contract: create payment, verify webhook, parse webhook, fetch status.
+- Implement Razorpay test adapter and mock adapter.
+- Record gateway, result, error code, and latency for each attempt.
 
-| User | Need |
-|---|---|
-| **Merchant developer** | Simple API/SDK to accept payments in a few lines |
-| **Platform admin (owner)** | Dashboard to monitor payments, manage gateways, see failures |
+### Webhooks
+- Mount webhook routes before JSON parsing and preserve raw bytes.
+- Verify signatures before trusting payload data.
+- Deduplicate by gateway + provider event ID.
+- Apply state transitions safely and idempotently.
 
-## 6. Functional Requirements
+### Failover
+- A definitive gateway rejection may proceed to the next adapter.
+- Timeout, dropped connection, or ambiguous response becomes `UNKNOWN` / `REQUIRES_RECONCILIATION`.
+- Never create another gateway payment while the first attempt may have succeeded.
+- Do not claim guaranteed zero duplicate charges; document provider limitations.
 
-### 6.1 Merchant management
-- FR-1: Admin can create a merchant (website) and receive an API key.
-- FR-2: API keys are stored hashed and can be rotated.
-- FR-3: Each merchant can configure a callback webhook URL.
+### Dashboard
+- Minimal transaction table with payment ID, amount, status, gateway, and attempt history.
 
-### 6.2 Payments
-- FR-4: `POST /v1/payments` creates a payment and returns a checkout URL.
-- FR-5: Requests require an `Idempotency-Key`. The same key returns the same response.
-- FR-6: `GET /v1/payments/:id` returns the current status.
-- FR-7: Payments follow a strict state machine; invalid transitions are rejected.
-- FR-8: Amounts are stored as integers in paise.
+## 5. Non-functional requirements
+- Validate external input with Zod.
+- Store money as integer minor units.
+- Keep gateway secrets in environment variables.
+- Never accept or store raw card data.
+- Use DB uniqueness constraints for idempotency and webhook deduplication.
+- Test idempotency, state transitions, webhook verification, tenant isolation, and safe failover.
 
-### 6.3 Gateways
-- FR-9: Every gateway implements a common interface (create, verify webhook, parse webhook, status, refund).
-- FR-10: Supported gateways at launch: Razorpay (test), Cashfree (sandbox), Mock.
-- FR-11: Gateways can be enabled/disabled and prioritized by an admin.
+## 6. Core data model
 
-### 6.4 Webhooks
-- FR-12: Incoming gateway webhooks have their signature verified against the raw body.
-- FR-13: Duplicate events (same gateway + event id) are ignored.
-- FR-14: Events are processed asynchronously through a queue.
-- FR-15: Merchants receive a signed callback with exponential-backoff retries.
+`Merchant`, `Payment`, `PaymentAttempt`, and `WebhookEvent`. Refunds are deferred.
 
-### 6.5 Routing and failover
-- FR-16: Routing rules can depend on payment method (e.g. UPI vs card).
-- FR-17: On gateway error or timeout, retry on the next gateway.
-- FR-18: Circuit breaker pauses a gateway after repeated failures.
-- FR-19: Every attempt is logged with gateway, status, error code, and latency.
-
-### 6.6 Refunds and reconciliation
-- FR-20: Full and partial refunds via API.
-- FR-21: Scheduled job compares gateway records with the local ledger and flags mismatches.
-- FR-22: Stuck PENDING payments are re-checked via the gateway status API.
-
-### 6.7 Dashboard
-- FR-23: Admin login.
-- FR-24: Transactions list with filters (website, status, gateway, date).
-- FR-25: Charts for gateway success rate, revenue per website, failure reasons.
-- FR-26: Alerts (email/Telegram) on gateway downtime.
-
-### 6.8 SDK
-- FR-27: `failoverpay-sdk` npm package wrapping the API.
-
-## 7. Non-Functional Requirements
-
-| Area | Requirement |
-|---|---|
-| **Security** | Hashed API keys, constant-time webhook signature checks, secrets only in env vars, input validation on every endpoint, no card data stored |
-| **Reliability** | No duplicate charges; no lost webhook events; graceful handling of gateway timeouts |
-| **Performance** | Targets to be set after load testing (record p95 latency and req/s) |
-| **Observability** | Structured logs, per-attempt records, health endpoint |
-| **Maintainability** | Layered code (route → controller → service → gateway), adapter contract tests |
-
-## 8. Data Model (summary)
-
-`Merchant`, `Payment`, `PaymentAttempt`, `WebhookEvent`, `Refund`. See `apps/api/prisma/schema.prisma`.
-
-## 9. API Summary
+## 7. MVP API
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/v1/payments` | Create payment |
-| GET | `/v1/payments/:id` | Get payment status |
-| POST | `/v1/payments/:id/refund` | Refund |
-| POST | `/v1/webhooks/:gateway` | Gateway webhook receiver |
-| GET | `/v1/admin/stats` | Dashboard statistics |
-| GET | `/health` | Health check |
+| GET | `/health` | Service health |
+| POST | `/v1/payments` | Create idempotent payment |
+| GET | `/v1/payments/:id` | Retrieve merchant-owned payment |
+| POST | `/v1/webhooks/razorpay` | Verify/process provider event |
 
-## 10. Success Metrics
+## 8. Acceptance criteria
+- Merchant can create a mock payment and retrieve its status.
+- Same key + same payload does not create another payment.
+- Same key + changed payload is rejected.
+- Invalid webhook signature is rejected; duplicate valid events are processed once.
+- Definitive failure may move to the next adapter; ambiguous timeout never triggers blind failover.
+- Tests and setup instructions work from a clean checkout.
 
-| Metric | Target |
-|---|---|
-| Websites integrated | At least 1 demo shop + 1 real site |
-| Gateways supported | 2 real + 1 mock |
-| Failover recovery on simulated failures | Measure and record |
-| Duplicate charges under retry tests | 0 |
-| Test coverage | Measure and record |
+## 9. Compliance boundary
 
-## 11. Risks
-
-| Risk | Mitigation |
-|---|---|
-| Gateway sandboxes behave differently from production | Contract tests; document limitations |
-| Regulatory exposure (RBI PA licence) | Routing-layer design, funds settle directly to merchants; sandbox only |
-| Scope too large | Strict phase order; MVP is one gateway + one website |
-
-## 12. Out of Scope for v1
-
-Subscriptions/recurring billing, multi-currency FX, payouts, fraud detection, mobile SDKs.
-
-## 13. Milestones
-
-See [ROADMAP.md](ROADMAP.md).
+Sandbox/portfolio demonstration only, not a licensed Payment Aggregator. Do not pool, collect, or hold third-party funds. Use hosted checkout and merchant-owned gateway accounts.

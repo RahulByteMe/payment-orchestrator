@@ -5,12 +5,15 @@ services:
       POSTGRES_USER: failoverpay
       POSTGRES_PASSWORD: failoverpay
       POSTGRES_DB: failoverpay
-    ports: ["5432:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
-
-  redis:
-    image: redis:7
-    ports: ["6379:6379"]
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U failoverpay -d failoverpay"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
 volumes:
   pgdata:

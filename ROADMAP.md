@@ -1,115 +1,50 @@
-# FailoverPay Roadmap
+# FailoverPay — 10-day MVP plan
 
-Tick the boxes as you finish items. Tag a release at the end of each phase.
+Focused portfolio project, not a production payment platform. Work on `chore/mvp-scope`; merge through a pull request.
 
-| Phase | Focus | Duration | Tag |
-|---|---|---|---|
-| 0 | Setup | 2 days | v0.0.1 |
-| 1 | Single gateway MVP | Week 1 | v0.1.0 |
-| 2 | Webhooks + idempotency | Week 2 | v0.2.0 |
-| 3 | Second gateway + mock | Week 3 | v0.3.0 |
-| 4 | Routing + failover | Week 4 | v0.4.0 |
-| 5 | Ledger, refunds, reconciliation | Week 5 | v0.5.0 |
-| 6 | Dashboard | Week 6 | v0.6.0 |
-| 7 | SDK + demo shop | Week 7 | v0.7.0 |
-| 8 | Polish and deploy | Week 8 | v1.0.0 |
+| Day | Deliverable | Done when |
+|---|---|---|
+| 1 | TypeScript setup, PostgreSQL, Prisma | API boots; schema validates; health test passes |
+| 2 | Merchant provisioning + API-key auth | High-entropy keys are hashed; requests are tenant-scoped |
+| 3 | Payment create/status + idempotency | Same key/same payload reuses result; changed payload conflicts |
+| 4 | Razorpay test adapter | Provider order is normalized into common response |
+| 5 | Mock adapter + contract tests | Deterministic success/failure tests pass |
+| 6 | Raw-body webhook + state machine | Signature and duplicate-event tests pass |
+| 7 | Attempt tracking + safe failover | Definitive failures retry; ambiguous outcomes do not |
+| 8 | Minimal React dashboard | Payment list and attempt details render |
+| 9 | Integration/security tests | Tenant isolation and critical failure cases pass |
+| 10 | README, architecture, demo/deploy | Clean setup documented; only measured results claimed |
 
----
+## Must-have
+- [ ] TypeScript Express API
+- [ ] PostgreSQL + Prisma
+- [ ] Merchant API-key authentication (hash only)
+- [ ] `POST /v1/payments` and `GET /v1/payments/:id`
+- [ ] Merchant-scoped idempotency
+- [ ] Razorpay test + mock adapters
+- [ ] Raw-body webhook verification and event deduplication
+- [ ] Explicit payment state machine
+- [ ] Attempt records and safe failover
+- [ ] Minimal React dashboard
+- [ ] Tests, setup guide, architecture diagram
 
-## Phase 0: Setup
-- [ ] Create GitHub repo, add MIT license and `.gitignore`
-- [ ] Init Express project in `apps/api`
-- [ ] `docker-compose.yml` with Postgres and Redis
-- [ ] Prisma schema and first migration
-- [ ] `GET /health` endpoint and one Supertest test
-- [ ] ESLint, Prettier, pre-commit hook
-- [ ] GitHub Actions: lint and test on every push
-- [ ] README problem statement and architecture diagram
+## Deferred
+- [ ] Cashfree
+- [ ] Redis, BullMQ, Kafka, worker services
+- [ ] Circuit breaker and dynamic success-rate routing
+- [ ] Refunds and reconciliation scheduler
+- [ ] Merchant callback retry platform and alerts
+- [ ] Public npm SDK and demo shop
+- [ ] Advanced analytics, subscriptions, payouts, FX, fraud tooling
 
-**Done when:** `docker compose up -d` and `npm run dev` give a working `/health`.
-
-## Phase 1: Single gateway MVP
-- [ ] Merchant model and API-key auth middleware (hashed keys)
-- [ ] `BaseGateway` class and `MockGateway`
-- [ ] Razorpay adapter (create order, status), test mode
-- [ ] `POST /v1/payments` with Zod validation
-- [ ] `GET /v1/payments/:id`
-- [ ] Save payment and attempt records
-- [ ] Swagger docs
-
-**Done when:** a payment created from Postman opens the Razorpay test checkout.
-
-## Phase 2: Webhooks and idempotency
-- [ ] Webhook endpoint using the raw body
-- [ ] Signature verification (constant-time compare)
-- [ ] `WebhookEvent` unique constraint to drop duplicates
-- [ ] BullMQ queue and worker for event processing
-- [ ] Idempotency-Key middleware
-- [ ] Payment state machine (reject invalid and out-of-order transitions)
-- [ ] Signed callbacks to merchant URL with exponential-backoff retries
-
-**Done when:** completing a payment updates its status automatically and notifies the merchant.
-
-## Phase 3: Second gateway and mock
-- [ ] Cashfree adapter (sandbox)
-- [ ] Mock gateway modes: always succeed, random fail, timeout, slow
-- [ ] Gateway registry/factory
-- [ ] Shared contract tests that every adapter must pass
-
-**Done when:** switching gateway needs no change on the merchant side.
-
-## Phase 4: Routing and failover
-- [ ] Rule-based routing (by payment method, amount, merchant)
-- [ ] Failover to next gateway on error or timeout
-- [ ] Circuit breaker
-- [ ] Per-attempt logging (latency, error code)
-- [ ] Success-rate-based routing over last N attempts
-- [ ] Failover test: simulate 100 failures with the mock gateway and record the recovery rate
-
-**Done when:** disabling one gateway still lets payments succeed.
-
-## Phase 5: Ledger, refunds, reconciliation
-- [ ] Refund API (full and partial) and refund webhooks
-- [ ] Reconciliation cron job with mismatch flags
-- [ ] Re-check stuck PENDING payments via status API
-- [ ] Per-merchant rate limiting
-- [ ] Audit logs
-
-## Phase 6: Dashboard
-- [ ] Admin login
-- [ ] Transactions table with filters
-- [ ] Charts: gateway success rate, revenue per website, failure reasons
-- [ ] Gateway enable/disable and priority controls
-- [ ] Alerts via Telegram or email
-
-## Phase 7: SDK and demo shop
-- [ ] `failoverpay-sdk` npm package
-- [ ] `examples/demo-shop` using the SDK
-- [ ] Connect one of your real websites to FailoverPay
-
-## Phase 8: Polish and deploy
-- [ ] Load test (k6 or autocannon): record req/s and p95 latency
-- [ ] Unit and integration tests, coverage badge
-- [ ] Mermaid architecture and sequence diagrams (payment flow, failover flow)
-- [ ] Deploy (Railway, Render, or VPS) and add live demo link
-- [ ] 2-3 minute demo video or GIF in README
-- [ ] 3-4 ADRs in `docs/decisions/` (why BullMQ, why adapter pattern, why idempotency keys)
-- [ ] Fill in the benchmarks table in README
-
----
+## Engineering guardrails
+1. **Timeout is not failure.** Mark ambiguous outcomes `UNKNOWN`; reconcile via provider status/webhook before another charge.
+2. **DB-backed idempotency.** Unique `(merchantId, idempotencyKey)`; compare request fingerprints on reuse.
+3. **Tenant isolation.** Every merchant payment query includes authenticated `merchantId`.
+4. **Idempotent webhooks.** Unique `(gateway, eventId)`; state updates tolerate retries.
+5. **No card data.** Hosted checkout and test credentials only.
+6. Keep a modular monolith; add no infrastructure without an MVP requirement.
 
 ## Git workflow
-
-- `main` is always stable; work in `feat/<name>` branches, one per phase
-- Conventional commits: `feat(gateway): add cashfree adapter`, `fix(webhook): ignore duplicate events`
-- Small, regular commits; merge via pull request even if you work alone
-- Tag each phase: `git tag v0.1.0 && git push --tags`
-
-## Future ideas (post v1.0)
-
-- More gateways (Stripe, PayU)
-- Subscriptions / recurring payments
-- Payment links
-- TypeScript migration
-- Fraud-rule engine
-- Multi-currency support
+- Base: `main` (stable); working branch: `chore/mvp-scope`.
+- Use focused commits and a pull request; do not push project work directly to `main`.

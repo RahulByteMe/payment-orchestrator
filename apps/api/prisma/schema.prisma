@@ -7,43 +7,58 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum PaymentStatus {
+  CREATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  UNKNOWN
+  REQUIRES_RECONCILIATION
+  REFUNDED
+}
+
 model Merchant {
   id         String    @id @default(uuid())
   name       String
   apiKeyHash String    @unique
+  apiKeyPrefix String?
   webhookUrl String?
   createdAt  DateTime  @default(now())
   payments   Payment[]
 }
 
 model Payment {
-  id             String           @id @default(uuid())
-  merchantId     String
-  merchant       Merchant         @relation(fields: [merchantId], references: [id])
-  orderRef       String
-  amount         Int // in paise, never float
-  currency       String           @default("INR")
-  status         String           @default("CREATED") // CREATED, PENDING, SUCCESS, FAILED, REFUNDED
-  gateway        String?
-  gatewayOrderId String?
-  idempotencyKey String
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-  attempts       PaymentAttempt[]
-  refunds        Refund[]
+  id                String        @id @default(uuid())
+  merchantId        String
+  merchant          Merchant      @relation(fields: [merchantId], references: [id])
+  orderRef          String
+  amount            Int
+  currency          String        @default("INR")
+  status            PaymentStatus @default(CREATED)
+  gateway           String?
+  gatewayOrderId    String?
+  idempotencyKey    String
+  requestFingerprint String
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  attempts          PaymentAttempt[]
 
   @@unique([merchantId, idempotencyKey])
+  @@index([merchantId, createdAt])
 }
 
 model PaymentAttempt {
-  id        String   @id @default(uuid())
-  paymentId String
-  payment   Payment  @relation(fields: [paymentId], references: [id])
-  gateway   String
-  status    String
-  errorCode String?
-  latencyMs Int?
-  createdAt DateTime @default(now())
+  id             String   @id @default(uuid())
+  paymentId      String
+  payment        Payment  @relation(fields: [paymentId], references: [id])
+  gateway        String
+  gatewayOrderId String?
+  status         String
+  errorCode      String?
+  latencyMs      Int?
+  createdAt      DateTime @default(now())
+
+  @@index([paymentId, createdAt])
 }
 
 model WebhookEvent {
@@ -55,13 +70,4 @@ model WebhookEvent {
   createdAt   DateTime  @default(now())
 
   @@unique([gateway, eventId])
-}
-
-model Refund {
-  id        String   @id @default(uuid())
-  paymentId String
-  payment   Payment  @relation(fields: [paymentId], references: [id])
-  amount    Int
-  status    String   @default("PENDING")
-  createdAt DateTime @default(now())
 }
